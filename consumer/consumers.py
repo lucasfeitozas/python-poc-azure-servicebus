@@ -1,7 +1,9 @@
+"""Consumidores para Azure Service Bus (fila e topico)."""
 import json
 import os
 from pathlib import Path
 import logging
+import threading
 import urllib.parse
 from typing import Callable, Optional
 
@@ -12,6 +14,8 @@ MessageHandler = Callable[[object, ServiceBusReceivedMessage], None]
 
 
 class _BaseConsumer:
+    """Base com logica comum de conexao, decodificacao e loop de consumo."""
+
     def __init__(self, connection_string: Optional[str] = None, max_wait_time: int = 5, batch_size: int = 5):
         self.logger = logging.getLogger(self.__class__.__name__)
         self._ensure_logging()
@@ -87,12 +91,19 @@ class _BaseConsumer:
     def _default_handler(self, payload, message: ServiceBusReceivedMessage):
         self.logger.info("Message received id=%s payload=%s", message.message_id, payload)
 
-    def _consume(self, receiver_factory: Callable[[ServiceBusClient], object], on_message: Optional[MessageHandler] = None):
+    def _consume(
+        self,
+        receiver_factory: Callable[[ServiceBusClient], object],
+        on_message: Optional[MessageHandler] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
+        """Loop principal que espera mensagens e aciona o handler ou observador."""
         handler = on_message or self._default_handler
+        stop_event = stop_event or threading.Event()
         with ServiceBusClient.from_connection_string(self.connection_string) as client:
             with receiver_factory(client) as receiver:
                 self.logger.info("Consumer started for %s; waiting for messages", getattr(self, "source_name", "unknown"))
-                while True:
+                while not stop_event.is_set():
                     messages = receiver.receive_messages(
                         max_message_count=self.batch_size,
                         max_wait_time=self.max_wait_time,
@@ -113,31 +124,35 @@ class _BaseConsumer:
                         except Exception as exc:
                             receiver.abandon_message(message)
                             self.logger.exception("Failed to process message id=%s error=%s", message.message_id, exc)
+                self.logger.info("Stop signal received for %s; shutting down", getattr(self, "source_name", "unknown"))
 
 
 class ConsumerQueue(_BaseConsumer):
-    """Consume all messages arriving in the configured queue."""
+    """Consume todas as mensagens da fila configurada."""
 
     def __init__(self, queue_name: str = "fila-poc", **kwargs):
         super().__init__(**kwargs)
         self.queue_name = queue_name
         self.source_name = f"queue:{self.queue_name}"
 
-    def consume(self, on_message: Optional[MessageHandler] = None):
+    def consume(self, on_message: Optional[MessageHandler] = None, stop_event: Optional[threading.Event] = None):
         self._consume(
             lambda client: client.get_queue_receiver(queue_name=self.queue_name, max_wait_time=self.max_wait_time),
             on_message,
+            stop_event,
         )
 
 
 class _TopicConsumer(_BaseConsumer):
+    """Base para consumidores de topico com inscricao especifica."""
+
     def __init__(self, topic_name: str, subscription_name: str, **kwargs):
         super().__init__(**kwargs)
         self.topic_name = topic_name
         self.subscription_name = subscription_name
         self.source_name = f"topic:{self.topic_name}/sub:{self.subscription_name}"
 
-    def consume(self, on_message: Optional[MessageHandler] = None):
+    def consume(self, on_message: Optional[MessageHandler] = None, stop_event: Optional[threading.Event] = None):
         self._consume(
             lambda client: client.get_subscription_receiver(
                 topic_name=self.topic_name,
@@ -145,18 +160,19 @@ class _TopicConsumer(_BaseConsumer):
                 max_wait_time=self.max_wait_time,
             ),
             on_message,
+            stop_event,
         )
 
 
 class ConsumerTopicSub1(_TopicConsumer):
-    """Consume messages from the 'topico-poc' topic using subscription 'topico-sub1'."""
+    """Consume mensagens do topico 'topico-poc' usando a inscricao 'topico-sub1'."""
 
     def __init__(self, topic_name: str = "topico-poc", subscription_name: str = "topico-sub1", **kwargs):
         super().__init__(topic_name=topic_name, subscription_name=subscription_name, **kwargs)
 
 
 class ConsumerTopicSub2(_TopicConsumer):
-    """Consume messages from the 'topico-poc' topic using subscription 'topico-sub2'."""
+    """Consume mensagens do topico 'topico-poc' usando a inscricao 'topico-sub2'."""
 
     def __init__(self, topic_name: str = "topico-poc", subscription_name: str = "topico-sub2", **kwargs):
         super().__init__(topic_name=topic_name, subscription_name=subscription_name, **kwargs)

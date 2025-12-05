@@ -1,4 +1,7 @@
+"""Modelo simples de produto usado no exemplo educacional."""
 class Product:
+    """Representa um produto serializavel para a fila/topico."""
+
     def __init__(self, id, name, price):
         self.id = id
         self.name = name

@@ -1,3 +1,4 @@
+"""Servico para publicar produtos no Azure Service Bus."""
 import logging
 import json
 import os
@@ -8,6 +9,7 @@ from azure.servicebus import ServiceBusClient, ServiceBusMessage
 
 
 class MessageService:
+    """Encapsula envio de mensagens para fila e topico do Service Bus."""
     def __init__(self, connection_string=None, queue_name="fila-poc", topic_name="topico-poc"):
         raw_conn = connection_string or os.getenv("AZURE_BUS_CONNECTION_STRING") or self._load_connection_from_config()
         self.connection_string = self._normalize_connection_string(raw_conn)

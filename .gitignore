@@ -1,0 +1,16 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environments
+.env
+.venv/
+env/
+venv/
+
+# OS
+.DS_Store
+
+# Azure Service Bus local artifacts
+*.log

@@ -1,3 +1,4 @@
+"""Rotas Flask para enviar produtos ao Azure Service Bus."""
 from flask import Blueprint, jsonify, request
 
 from publisher.model.product import Product
@@ -8,6 +9,7 @@ message_service = MessageService()
 
 
 def _build_product_from_request(data: dict) -> Product:
+    """Valida o payload recebido e instancia um Product."""
     required_fields = ("id", "name", "price")
     missing = [field for field in required_fields if field not in data]
     if missing:
